@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RS-6 — free resources, honest limits</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --accent: #2563eb; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; margin: 0 auto; max-width: 980px; padding: 24px 16px 64px; line-height: 1.45; }
+  h1 { font-size: 1.6rem; margin-bottom: 4px; }
+  .sub { opacity: .75; margin-top: 0; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 18px 0; }
+  input[type="search"], select, input[type="text"], input[type="url"], textarea {
+    padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit;
+  }
+  input[type="search"] { flex: 1 1 220px; }
+  label.check { display: inline-flex; gap: 6px; align-items: center; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+  .card { border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .card h2 { font-size: 1.05rem; margin: 0 0 2px; }
+  .card h2 a { color: var(--accent); text-decoration: none; }
+  .meta { font-size: .82rem; opacity: .75; margin-bottom: 8px; }
+  .card p { margin: 6px 0; font-size: .93rem; }
+  .badge { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; font-size: .78rem; margin-right: 6px; }
+  .score-low { border-color: #16a34a; } .score-heavy { border-color: #dc2626; }
+  details { margin-top: 36px; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  form.add { display: grid; gap: 10px; margin-top: 12px; }
+  form.add textarea { min-height: 64px; }
+  button { padding: 9px 16px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font: inherit; cursor: pointer; justify-self: start; }
+  #form-status { font-size: .9rem; white-space: pre-wrap; }
+  .exports a { margin-right: 14px; }
+</style>
+</head>
+<body>
+<h1>Free resources, honest limits</h1>
+<p class="sub">What is free, and what the catch is — before you click. Catch score: 0 = no strings, 10 = heavy strings.</p>
+
+<div class="controls">
+  <input type="search" id="q" placeholder="Search name, tag, free tier, catch…" aria-label="Search">
+  <select id="category" aria-label="Category"><option value="">All categories</option></select>
+  <label class="check"><input type="checkbox" id="noCard"> No card</label>
+  <label class="check"><input type="checkbox" id="noAccount"> No account</label>
+  <select id="sort" aria-label="Sort">
+    <option value="catch">Lightest catch first</option>
+    <option value="name">Name</option>
+    <option value="category">Category</option>
+  </select>
+</div>
+<p class="exports">
+  <span id="count"></span>
+  <a href="/api/export.md">Export Markdown</a>
+  <a href="/api/export.json">Export JSON</a>
+</p>
+<div class="grid" id="grid"></div>
+
+<details>
+  <summary>Add your own entry (validated; kept for this session only)</summary>
+  <form class="add" id="add-form">
+    <input type="text" name="id" placeholder="id, e.g. my-tool" required>
+    <input type="text" name="name" placeholder="Name" required>
+    <input type="url" name="url" placeholder="https://example.com" required>
+    <select name="category" id="add-category" required></select>
+    <textarea name="free" placeholder="What is genuinely free?" required></textarea>
+    <textarea name="catch" placeholder="What is the catch / limit?" required></textarea>
+    <label class="check"><input type="checkbox" name="cardRequired"> Card required</label>
+    <label class="check"><input type="checkbox" name="accountRequired"> Account required</label>
+    <button type="submit">Validate and add</button>
+    <div id="form-status" role="status"></div>
+  </form>
+</details>
+
+<script>
+const grid = document.getElementById('grid');
+const count = document.getElementById('count');
+
+function esc(text) {
+  return String(text).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+async function loadCategories() {
+  const data = await (await fetch('/api/categories')).json();
+  for (const selectId of ['category', 'add-category']) {
+    const select = document.getElementById(selectId);
+    for (const { category, count: n } of data.categories) {
+      const option = document.createElement('option');
+      option.value = category;
+      option.textContent = selectId === 'category' ? `${category} (${n})` : category;
+      select.appendChild(option);
+    }
+  }
+}
+
+async function load() {
+  const params = new URLSearchParams({
+    q: document.getElementById('q').value,
+    category: document.getElementById('category').value,
+    sort: document.getElementById('sort').value,
+  });
+  if (document.getElementById('noCard').checked) params.set('noCard', '1');
+  if (document.getElementById('noAccount').checked) params.set('noAccount', '1');
+  const data = await (await fetch(`/api/entries?${params}`)).json();
+  count.textContent = `${data.count} entries · `;
+  grid.innerHTML = data.entries.map((entry) => `
+    <article class="card">
+      <h2><a href="${esc(entry.url)}" rel="noopener noreferrer">${esc(entry.name)}</a></h2>
+      <div class="meta">${esc(entry.category)} · checked ${esc(entry.lastChecked || 'unknown')}</div>
+      <span class="badge score-${esc(entry.catchLabel)}">catch ${entry.catchScore}/10 (${esc(entry.catchLabel)})</span>
+      <span class="badge">${entry.cardRequired ? 'card required' : 'no card'}</span>
+      <span class="badge">${entry.accountRequired ? 'account required' : 'no account'}</span>
+      <p><strong>Free:</strong> ${esc(entry.free)}</p>
+      <p><strong>Catch:</strong> ${esc(entry.catch)}</p>
+    </article>`).join('') || '<p>No entries match those filters.</p>';
+}
+
+for (const id of ['q', 'category', 'noCard', 'noAccount', 'sort']) {
+  document.getElementById(id).addEventListener('input', load);
+}
+
+document.getElementById('add-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const form = new FormData(event.target);
+  const entry = {
+    id: form.get('id'), name: form.get('name'), url: form.get('url'),
+    category: form.get('category'), free: form.get('free'), catch: form.get('catch'),
+    cardRequired: form.get('cardRequired') === 'on',
+    accountRequired: form.get('accountRequired') === 'on',
+  };
+  const response = await fetch('/api/entries', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry),
+  });
+  const data = await response.json();
+  const status = document.getElementById('form-status');
+  if (response.ok) {
+    status.textContent = `Added "${data.entry.name}" (catch ${data.entry.catchScore}/10). ${data.note}.`;
+    event.target.reset();
+    load();
+  } else {
+    status.textContent = `Not added:\n- ${(data.problems || [data.error]).join('\n- ')}`;
+  }
+});
+
+loadCategories().then(load);
+</script>
+</body>
+</html>
